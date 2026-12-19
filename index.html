@@ -989,9 +989,20 @@ html.js .flight:not(.flying) .wp-label.start{transform:translate(-6%,30px)}
    poster strips render; content swaps in after settle, and swaps
    back to the poster before closing. will-change exists only while
    animating/warmed, then is removed. */
+/* Primed state (added by the pre-warm long before any tap): the
+   modal stays visibility:visible at opacity:0 with pointer events
+   off, so the canvas/sheet layers are created, rasterised and
+   composited ahead of time instead of on the first opening frame.
+   Opening then only flips opacity — no first-frame layer creation,
+   no first paint of the resume content (it pre-rasterises under
+   the opacity:0 modal, see .primed content rule below). The modal
+   is inert while closed, so nothing inside is focusable. */
 #resumeModal{position:fixed;inset:0;z-index:220;overflow:hidden;visibility:hidden;
+  opacity:0;pointer-events:none;touch-action:none;overscroll-behavior:contain;
   transition:visibility 0s .88s}
-#resumeModal.open,#resumeModal.closing{visibility:visible;transition:visibility 0s}
+#resumeModal.primed{visibility:visible}
+#resumeModal.open,#resumeModal.closing{visibility:visible;opacity:1;
+  pointer-events:auto;transition:visibility 0s}
 /* plain dim only — backdrop blur over the animated page was the lag */
 .resume-backdrop{position:absolute;inset:0;background:rgba(2,2,4,.66);
   opacity:0;transform:translateZ(0);transition:opacity .55s var(--ease2)}
@@ -1034,8 +1045,13 @@ html.js .flight:not(.flying) .wp-label.start{transform:translate(-6%,30px)}
    poster texture: no DOM strips, no blur, lag-free. The CSS
    strips below remain only as a no-WebGL fallback. --- */
 #genieCanvas{position:absolute;inset:0;width:100%;height:100%;
-  display:none;pointer-events:none}
-#resumeModal.gl #genieCanvas{display:block}
+  display:none;pointer-events:none;transform:translateZ(0)}
+/* pre-promoted compositor layer, kept from the pre-warm onward */
+#resumeModal.gl #genieCanvas{display:block;will-change:transform}
+#resumeModal.primed .resume-backdrop{will-change:opacity}
+#resumeModal.primed .resume-sheet{will-change:transform,opacity}
+/* fallback strips never paint while merely primed (GL is the norm) */
+#resumeModal.primed:not(.gl):not(.open):not(.closing) .genie{visibility:hidden}
 #resumeModal.gl.open.settled #genieCanvas{display:none}
 #resumeModal.gl .genie{display:none}
 #resumeModal.gl .resume-sheet{animation:none;transform:none;opacity:1;
@@ -1100,8 +1116,14 @@ html.js .flight:not(.flying) .wp-label.start{transform:translate(-6%,30px)}
 .poster-rule{height:4px;width:22%;background:var(--red);border-radius:2px;margin:18px 0 26px}
 .poster-line{height:9px;border-radius:5px;background:#c9c9d1;margin-bottom:15px}
 .poster-line.dark{background:#8f8f99}
-/* real content: hidden while travelling, fades in once settled */
+/* real content: hidden while travelling, fades in once settled.
+   While primed it is visibility:visible at opacity:0 so the bar,
+   the resume image and its shadow rasterise during the pre-warm —
+   the settled swap then composites a cached layer instead of
+   painting the full sheet on the animation's last frame. */
 .resume-bar,.resume-scroll{visibility:hidden;opacity:0}
+#resumeModal.primed .resume-bar,#resumeModal.primed .resume-scroll{
+  visibility:visible;opacity:0}
 #resumeModal.open.settled .resume-bar,#resumeModal.open.settled .resume-scroll{
   visibility:visible;opacity:1;transition:opacity .2s ease}
 /* dock anchor in the bottom-left corner the window launches from */
@@ -1129,12 +1151,29 @@ html.js .flight:not(.flying) .wp-label.start{transform:translate(-6%,30px)}
   92%{opacity:1;transform:translate3d(0,0,0) scale(1)}
   100%{opacity:0;transform:translate3d(0,2px,0) scale(.9)}
 }
-/* while the resume is up, freeze the page's looping animations and
-   drop the nav blur behind it — nothing back there is visible */
-body.resume-open .ticker-track,body.resume-open .grind-row,
-body.resume-open .reject-cycle,body.resume-open .grind-progress i,
-body.resume-open .caret{animation-play-state:paused}
-body.resume-open #nav{-webkit-backdrop-filter:none;backdrop-filter:none}
+/* While the resume is up — and from pointerdown on View Resume
+   (body.resume-primed), i.e. BEFORE the first opening frame —
+   freeze every looping page animation, drop the full-screen film
+   grain layer, the custom cursor and the nav backdrop blur behind
+   the modal. The page behind then costs the compositor almost
+   nothing per frame while the genie warp runs. These classes stay
+   on until the close finishes, so no style teardown lands on the
+   opening's settle frame either. */
+body.resume-open .ticker-track,body.resume-primed .ticker-track,
+body.resume-open .grind-row,body.resume-primed .grind-row,
+body.resume-open .reject-cycle,body.resume-primed .reject-cycle,
+body.resume-open .grind-progress i,body.resume-primed .grind-progress i,
+body.resume-open .caret,body.resume-primed .caret,
+body.resume-open .node-hot,body.resume-primed .node-hot,
+body.resume-open .google-bloom::before,body.resume-primed .google-bloom::before,
+body.resume-open .dest-ring,body.resume-primed .dest-ring,
+body.resume-open .dest-g-inner,body.resume-primed .dest-g-inner{
+  animation-play-state:paused}
+body.resume-open .grain,body.resume-primed .grain{opacity:0}
+body.resume-open #cursorDot,body.resume-primed #cursorDot,
+body.resume-open #cursorRing,body.resume-primed #cursorRing{display:none!important}
+body.resume-open #nav,body.resume-primed #nav{
+  -webkit-backdrop-filter:none;backdrop-filter:none}
 @media(max-width:640px){
   .resume-sheet{--gsx:.105;--gsy:.05}
   .resume-anchor{left:14px;width:42px;height:42px;border-radius:11px;
@@ -1911,7 +1950,7 @@ body.resume-open #nav{-webkit-backdrop-filter:none;backdrop-filter:none}
   </div>
 </footer>
 
-<div id="resumeModal" role="dialog" aria-modal="true" aria-label="Kanishka Gupta resume viewer" aria-hidden="true">
+<div id="resumeModal" role="dialog" aria-modal="true" aria-label="Kanishka Gupta resume viewer" aria-hidden="true" inert>
   <div class="resume-backdrop" aria-hidden="true"></div>
   <div class="resume-sheet">
     <canvas id="genieCanvas" aria-hidden="true"></canvas>
@@ -2282,38 +2321,83 @@ var SKILLS = [
     resumePreloadPromise = Promise.all(jobs);
     return resumePreloadPromise;
   }
-  /* Opening-lag fix: closing was always smooth because by then the
-     shader was compiled, the poster texture uploaded and the GPU
-     pipeline warm — opening paid ALL of those first-use costs in
-     the touchstart/click handler, stalling the first frames. So
-     everything is now pre-warmed long before the tap (idle after
-     load, plus hover/touchstart/focus as a backstop): decode the
-     image, wait for fonts, compile/link the WebGL program, build
-     + upload the poster texture, then pre-draw hidden frames and
-     gl.finish() so first execution, texture residency and the
-     framebuffer allocation also happen off the click path. The
-     click handler then only flips classes and starts the rAF
-     warp. Warming is async — it never blocks a tap — and a no-op
-     once ready. Open/close timing and curves are untouched. */
-  var genieWarming = false;
-  function warmResume(){
-    resumeModal.classList.add("warm");
-    if (reduced || genieWarming) { preloadResume(); return; }
-    if (genieReady && geniePrimed) return;
+  /* Opening-lag fix, round two. Closing was always smooth because
+     by then everything was warm; opening still paid first-use
+     costs. Round one pre-warmed at load+6.5s+idle — too late: the
+     title card forms at 2.85s, profiles appear ~6.9s and the
+     curtains part right after, so a quick tap could still beat
+     the warm and pay shader-compile + poster-build + texture
+     upload synchronously inside the click. Now:
+       1. Warming starts at 2.9s, during the title card's static
+          2s hold (nothing on screen is moving), in three staged
+          idle steps — compile, upload, prime-draw — so no single
+          task hitches anything, and it is long done before View
+          Resume is reachable. Hover/focus re-check; pointerdown
+          flushes any pending step synchronously BEFORE the click,
+          so even a rushed tap never compiles inside the opening.
+       2. The modal is .primed (visibility:visible, opacity:0,
+          inert, pointer-events:none) from the warm onward, so
+          the canvas layer and the real resume content are
+          rasterised/composited ahead of time — opening flips
+          opacity only, no first-frame layer creation or paint.
+       3. The warp canvas renders at reduced resolution (see
+          buildPoster) with a cheaper shader (see initGenieGL);
+          the settled resume is DOM and stays retina-sharp.
+       4. pointerdown also freezes the page behind (marquees,
+          grain, nav blur, cursor) and locks scroll, so those
+          style/layout costs land before the click, not on the
+          first animation frame.
+     Open/close timing and the genie curve are untouched. */
+  var genieWarming = false, genieWarmStep = null, genieWarmUrgent = false;
+  function runWarmStep(){
+    var fn = genieWarmStep; genieWarmStep = null;
+    if (fn) fn();
+  }
+  function queueWarmStep(fn){
+    genieWarmStep = fn;
+    if (genieWarmUrgent) { runWarmStep(); return; }
+    if ("requestIdleCallback" in window)
+      requestIdleCallback(function(){ if (genieWarmStep === fn) runWarmStep(); },
+        {timeout: 800});
+    else setTimeout(function(){ if (genieWarmStep === fn) runWarmStep(); }, 0);
+  }
+  function warmResume(urgent){
+    resumeModal.classList.add("warm", "primed");
+    if (urgent) { genieWarmUrgent = true; runWarmStep(); }
+    if (reduced) { preloadResume(); return; }
+    if ((genieReady && geniePrimed) || genieWarming) return;
     genieWarming = true;
     var fontsReady = (document.fonts && document.fonts.ready) ?
       document.fonts.ready.catch(function(){}) : Promise.resolve();
-    Promise.all([preloadResume(), fontsReady]).then(function(){
-      genieWarming = false;
+    /* Gate on decode+fonts, but never forever: on a slow network
+       the warm proceeds after 4s with the fallback poster rather
+       than leaving shader compile for the click to pay. */
+    var warmGate = Promise.race([
+      Promise.all([preloadResume(), fontsReady]),
+      new Promise(function(resolve){ setTimeout(resolve, 4000); })
+    ]);
+    warmGate.then(function(){
       /* never rebuild the texture mid-open/close */
-      if (resumeModal.classList.contains("open") ||
-          resumeModal.classList.contains("closing")) return;
-      if (initGenieGL() && uploadPoster() && !geniePrimed) {
-        /* canvas is inside the visibility:hidden modal — invisible */
-        drawGenie(0); drawGenie(1);
-        if (genieGL) genieGL.finish();
-        genieP = 1; geniePrimed = true;
-      }
+      var busy = function(){
+        return resumeModal.classList.contains("open") ||
+               resumeModal.classList.contains("closing");
+      };
+      var done = function(){ genieWarming = false; genieWarmUrgent = false; };
+      queueWarmStep(function(){           /* step 1: compile/link */
+        if (busy() || !initGenieGL()) { done(); return; }
+        queueWarmStep(function(){         /* step 2: poster + upload */
+          if (busy() || !uploadPoster()) { done(); return; }
+          queueWarmStep(function(){       /* step 3: prime the GPU */
+            if (!busy() && !geniePrimed) {
+              /* modal is opacity:0 — these frames are invisible */
+              drawGenie(0); drawGenie(1);
+              if (genieGL) genieGL.finish();
+              genieP = 1; geniePrimed = true;
+            }
+            done();
+          });
+        });
+      });
     });
   }
   /* ---------- exact macOS Genie Effect (reference video) ----------
@@ -2341,7 +2425,16 @@ var SKILLS = [
     var sheet = resumeModal.querySelector(".resume-sheet");
     var W = sheet.clientWidth, H = sheet.clientHeight;
     if (!W || !H) return null;
-    var scale = Math.min(window.devicePixelRatio || 1, 1.5, 1600 / W, 1600 / H);
+    /* Render-resolution cap: the warp is a moving funnel — it does
+       not need retina sharpness mid-flight, and the settled resume
+       is real DOM, so it stays sharp. Phones (coarse pointer)
+       render at 0.8x CSS pixels and desktops at 1x, both capped
+       at 1100px per side. On a 390x844 phone that is ~210k
+       fragment-shaded pixels instead of ~740k at the old 1.5x —
+       3.5x less GPU work every opening frame. */
+    var coarse = window.matchMedia &&
+      window.matchMedia("(pointer:coarse)").matches;
+    var scale = Math.min(coarse ? 0.8 : 1, 1100 / W, 1100 / H);
     var cv = document.createElement("canvas");
     cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
     var c = cv.getContext("2d"); c.scale(scale, scale);
@@ -2401,8 +2494,13 @@ var SKILLS = [
     if (genieGL) return true;
     try {
       var canvas = $("#genieCanvas");
-      var gl = canvas.getContext("webgl", {alpha: true, premultipliedAlpha: false,
-        antialias: false, depth: false, stencil: false}) ||
+      /* premultipliedAlpha + no GL blending (shader outputs
+         premultiplied colour): the quad overwrites its buffer and
+         the compositor does the one unavoidable blend with the
+         page — no second full-screen blend inside WebGL. */
+      var gl = canvas.getContext("webgl", {alpha: true, premultipliedAlpha: true,
+        antialias: false, depth: false, stencil: false,
+        preserveDrawingBuffer: false, powerPreference: "high-performance"}) ||
         canvas.getContext("experimental-webgl");
       if (!gl) return false;
       function sh(type, src){
@@ -2412,34 +2510,46 @@ var SKILLS = [
       }
       var vs = "attribute vec2 a;varying vec2 d;" +
         "void main(){d=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}";
+      /* Same curve, cheaper math: every p-only term (ax, ay,
+         topY, A, slant coefficient, fade) is computed once per
+         frame in JS and passed as uniforms instead of pow() per
+         pixel; pixels outside the funnel's conservative bounds
+         discard after one shrink() instead of the full solve
+         (most of the screen during the opening's early frames);
+         the slant fixed-point converges in 2 iterations (slant
+         is tiny), not 4; pow(s,1.5) is s*sqrt(s). One texture
+         sample, premultiplied output. */
       var fs = "precision highp float;varying vec2 d;" +
-        "uniform sampler2D tex;uniform float p;uniform vec2 anchor;uniform float aspect;" +
+        "uniform sampler2D tex;uniform float p;" +
+        "uniform vec4 cfg;uniform vec2 cfg2;" + /* ax,ay,topY,A / slantK,fade */
         "float shrink(float v){float c=clamp(v,0.,1.);" +
         "return pow(p,3.1*pow(1.-c,1.6)+.10);}" +
         "void main(){" +
-        "float ax=mix(0.,anchor.x,smoothstep(0.,.55,p));" +
-        "float ay=mix(1.,anchor.y,smoothstep(0.,.7,p));" +
-        "float topY=pow(p,4.)*ay*.97;" +
-        "float A=max(ay-topY,.0001);" +
-        "float v=clamp((d.y-topY)/A,0.,1.);float u=0.;" +
-        "for(int i=0;i<4;i++){" +
+        "float ax=cfg.x;float ay=cfg.y;float topY=cfg.z;float A=cfg.w;" +
+        "if(d.y<topY-.12||d.y>ay+.02)discard;" +
+        "float v=clamp((d.y-topY)/A,0.,1.);" +
+        "float s0=shrink(v);float xL0=ax*s0*sqrt(s0);" +
+        "if(d.x<xL0||d.x>xL0+max(1.-s0,.0001))discard;" +
+        "float u=0.;" +
+        "for(int i=0;i<2;i++){" +
         "float s=shrink(v);" +
-        "float xL=ax*pow(s,1.5);" +
+        "float xL=ax*s*sqrt(s);" +
         "float w=max(1.-s,.0001);" +
         "float q=clamp((d.x-xL)/w,0.,1.);" +
         "u=pow(q,1./(1.+.28*p*v));" +
-        "float slant=min(.11,.10*aspect)*pow(p,1.5)*(.35+.65*v);" +
+        "float slant=cfg2.x*(.35+.65*v);" +
         "v=(d.y-topY+slant*u)/A;}" +
         "float s=shrink(clamp(v,0.,1.));" +
-        "float xL=ax*pow(s,1.5);float w=max(1.-s,.0001);" +
+        "float xL=ax*s*sqrt(s);float w=max(1.-s,.0001);" +
         "float q=(d.x-xL)/w;" +
         "if(v<0.||v>1.||q<0.||q>1.)discard;" +
         "float edge=smoothstep(0.,.0035,v)*smoothstep(1.,.9965,v)" +
         "*smoothstep(0.,.0035,q)*smoothstep(1.,.9965,q);" +
         "vec4 col=texture2D(tex,vec2(u,clamp(v,0.,1.)));" +
-        "float shade=1.-.38*s*clamp(v,0.,1.)+.06*pow(1.-u,2.)*p;" +
-        "float fade=1.-smoothstep(.965,1.,p);" +
-        "gl_FragColor=vec4(col.rgb*shade,col.a*edge*fade);}";
+        "float iu=1.-u;" +
+        "float shade=1.-.38*s*clamp(v,0.,1.)+.06*iu*iu*p;" +
+        "float a=col.a*edge*cfg2.y;" +
+        "gl_FragColor=vec4(col.rgb*shade*a,a);}";
       var prog = gl.createProgram();
       gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs));
       gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs));
@@ -2458,12 +2568,11 @@ var SKILLS = [
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.enable(gl.BLEND);
-      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      gl.disable(gl.BLEND); /* premultiplied output overwrites */
       genieGL = gl; genieProg = prog;
       genieUni = { p: gl.getUniformLocation(prog, "p"),
-        anchor: gl.getUniformLocation(prog, "anchor"),
-        aspect: gl.getUniformLocation(prog, "aspect") };
+        cfg: gl.getUniformLocation(prog, "cfg"),
+        cfg2: gl.getUniformLocation(prog, "cfg2") };
       canvas.addEventListener("webglcontextlost", function(){
         genieGL = null; genieTexKey = ""; genieReady = false; geniePrimed = false;
         resumeModal.classList.remove("gl");
@@ -2497,18 +2606,31 @@ var SKILLS = [
     genieReady = true; geniePrimed = false;
     return true;
   }
+  function smooth01(x){
+    x = Math.min(1, Math.max(0, x));
+    return x * x * (3 - 2 * x);
+  }
+  /* Per-frame work is arithmetic + uniform uploads only — zero
+     DOM reads/writes in the rAF loop. The p-only shader terms
+     are computed here once instead of per pixel. */
   function drawGenie(p){
     if (!genieGL) return;
+    var ax = genieAnchor[0] * smooth01(p / 0.55);
+    var ay = 1 + (genieAnchor[1] - 1) * smooth01(p / 0.7);
+    var topY = Math.pow(p, 4) * ay * 0.97;
+    var slantK = Math.min(0.11, 0.10 * genieAspect) * Math.pow(p, 1.5);
+    var fade = 1 - smooth01((p - 0.965) / 0.035);
     genieGL.clearColor(0, 0, 0, 0);
     genieGL.clear(genieGL.COLOR_BUFFER_BIT);
     genieGL.uniform1f(genieUni.p, p);
-    genieGL.uniform2f(genieUni.anchor, genieAnchor[0], genieAnchor[1]);
-    genieGL.uniform1f(genieUni.aspect, genieAspect);
+    genieGL.uniform4f(genieUni.cfg, ax, ay, topY,
+      Math.max(ay - topY, 0.0001));
+    genieGL.uniform2f(genieUni.cfg2, slantK, fade);
     genieGL.drawArrays(genieGL.TRIANGLE_STRIP, 0, 4);
   }
   /* p: 1 = sucked into the corner point, 0 = flat window.
      Slower macOS timing so the fold reads clearly, ease-in-out like the real effect. */
-  function animateGenie(to, dur, done){
+  function animateGenie(to, dur, done, defer){
     cancelAnimationFrame(genieAnim);
     var from = genieP, t0 = performance.now();
     drawGenie(from);
@@ -2520,29 +2642,59 @@ var SKILLS = [
       if (t < 1) genieAnim = requestAnimationFrame(frame);
       else { genieAnim = 0; if (done) done(); }
     }
-    genieAnim = requestAnimationFrame(frame);
+    if (defer) {
+      /* Opening only: let the browser composite the just-opened
+         modal (backdrop, anchor, canvas layer) for one frame
+         first, then start the clock — the first visible warp
+         frame is already moving instead of absorbing the
+         open-path style/layout/composite work. Duration and
+         easing are unchanged; closing does not defer. */
+      genieAnim = requestAnimationFrame(function(first){
+        t0 = first;
+        genieAnim = requestAnimationFrame(frame);
+      });
+    } else {
+      genieAnim = requestAnimationFrame(frame);
+    }
+  }
+  /* Pointerdown priming: everything the opening would otherwise
+     pay on its first frame — pending warm steps, freezing the
+     page behind (marquees/grain/nav-blur/cursor), the scroll
+     lock's reflow — happens here, between finger-down and the
+     click, so the click handler only flips the modal open and
+     starts the warp. Undone if the press is cancelled or no
+     click follows. */
+  var resumePrimeTimer = 0;
+  function unprimeResume(){
+    clearTimeout(resumePrimeTimer);
+    if (resumeModal.classList.contains("open") ||
+        resumeModal.classList.contains("closing")) return;
+    document.body.classList.remove("resume-primed");
+    document.body.style.overflow = "";
+  }
+  function primeResumeOpen(){
+    warmResume(true);
+    document.body.classList.add("resume-primed");
+    document.body.style.overflow = "hidden";
+    clearTimeout(resumePrimeTimer);
+    resumePrimeTimer = setTimeout(unprimeResume, 900);
   }
   $$('[data-link="resume"]').forEach(function(el){
     if (el.hasAttribute("data-download")) return;
-    el.addEventListener("pointerenter", warmResume);
-    el.addEventListener("pointerdown", warmResume, {passive: true});
-    el.addEventListener("touchstart", warmResume, {passive: true});
-    el.addEventListener("focus", warmResume);
+    el.addEventListener("pointerenter", function(){ warmResume(false); });
+    el.addEventListener("pointerdown", primeResumeOpen, {passive: true});
+    el.addEventListener("touchstart", primeResumeOpen, {passive: true});
+    el.addEventListener("pointercancel", unprimeResume, {passive: true});
+    el.addEventListener("focus", function(){ warmResume(false); });
   });
-  /* Pre-warm at idle shortly after load — delayed past the opening
-     title sequence so the compile/upload never hitches it; by the
-     time the curtains part and View Resume is reachable, the first
-     tap is already GPU-resident. */
+  /* Pre-warm during the title card's static hold: the card is
+     fully formed at 2.85s and held still for 2s, so the staged
+     compile/upload/prime at 2.9s cannot hitch any visible
+     animation — and it finishes seconds before the curtains
+     part and View Resume becomes tappable. (The old load+6.5s
+     schedule could lose the race against a quick tap.) */
   if (!reduced) {
-    var scheduleWarm = function(){
-      setTimeout(function(){
-        if ("requestIdleCallback" in window)
-          requestIdleCallback(warmResume, {timeout: 3000});
-        else warmResume();
-      }, 6500);
-    };
-    if (document.readyState === "complete") scheduleWarm();
-    else window.addEventListener("load", scheduleWarm, {once: true});
+    setTimeout(function(){ warmResume(false); }, 2900);
     /* A real viewport change (rotation / window resize) invalidates
        the poster — re-warm debounced while closed. Small height
        wobbles (mobile URL bar) are ignored: the canvas stretches
@@ -2567,6 +2719,7 @@ var SKILLS = [
      screen, unfolding strip by strip; closing folds back in. */
   function openResume(sourceBtn){
     clearTimeout(resumeCloseTimer); clearTimeout(resumeSettleTimer);
+    clearTimeout(resumePrimeTimer);
     resumeSource = sourceBtn || document.activeElement;
     lastFocus = resumeSource;
     var wasClosing = resumeModal.classList.contains("closing");
@@ -2575,37 +2728,39 @@ var SKILLS = [
        path needs no layout work in the click handler */
     if (wasClosing && !resumeModal.classList.contains("gl"))
       void resumeModal.offsetWidth;
-    resumeModal.classList.add("open");
+    /* .primed layer already composited; opening flips opacity.
+       Scroll lock + page freeze already applied at pointerdown
+       (re-asserted here for keyboard opens, same values, so no
+       extra reflow on the tap path). */
+    resumeModal.classList.add("open", "primed");
+    resumeModal.removeAttribute("inert");
     resumeModal.setAttribute("aria-hidden","false");
     document.body.style.overflow = "hidden";
-    /* pauses the page's looping CSS animations (see body.resume-open
-       rules) before the first warp frame is drawn */
     document.body.classList.add("resume-open");
     if (reduced) {
       preloadResume();
       resumeModal.classList.add("settled");
-      resumeModal.classList.remove("warm");
       focusNoScroll($("#resumeClose"));
       return;
     }
     /* Pre-warmed path: shader compiled, texture uploaded, GPU
-       primed at idle — the click only starts the rAF warp, no
-       compile/upload/decode/layout. The init/upload fallback runs
-       only if the user somehow taps before warming finished.
-       Timing (0.95s) and curve are exactly as before. */
+       primed, layers composited — the click only starts the rAF
+       warp (deferred one composite, see animateGenie). The
+       init/upload fallback runs only if the user somehow taps
+       before warming finished. Timing (0.95s) and curve are
+       exactly as before. Layer/page-freeze teardown is deferred
+       to finishClose so nothing restyles on the settle frame. */
     if ((genieReady && genieGL) || (initGenieGL() && uploadPoster())) {
       animateGenie(0, Math.max(140, 950 * genieP), function(){
         if (!resumeModal.classList.contains("open")) return;
         resumeModal.classList.add("settled"); /* swap warp -> real resume */
-        resumeModal.classList.remove("warm");
         focusNoScroll($("#resumeClose"));
-      });
+      }, true);
       return;
     }
     resumeSettleTimer = setTimeout(function(){
       if (!resumeModal.classList.contains("open")) return;
       resumeModal.classList.add("settled"); /* swap poster -> real resume */
-      resumeModal.classList.remove("warm"); /* drop will-change layers */
       focusNoScroll($("#resumeClose"));
     }, 960);
   }
@@ -2618,12 +2773,15 @@ var SKILLS = [
     resumeModal.classList.add("closing");
     resumeModal.setAttribute("aria-hidden","true");
     focusNoScroll(lastFocus);
+    resumeModal.setAttribute("inert", "");
     clearTimeout(resumeCloseTimer);
     function finishClose(){
+      /* modal stays .primed (opacity:0, layer retained) so the
+         next opening is as cheap as this close was */
       resumeModal.classList.remove("closing", "warm");
       if (!resumeModal.classList.contains("open")) {
         document.body.style.overflow = "";
-        document.body.classList.remove("resume-open");
+        document.body.classList.remove("resume-open", "resume-primed");
       }
     }
     if (!reduced && genieGL && resumeModal.classList.contains("gl")) {
@@ -3274,7 +3432,8 @@ var SKILLS = [
     function step(){
       if (!running) return;
       /* hold typing DOM writes while the resume genie is travelling */
-      if (document.body.classList.contains("resume-open")) {
+      if (document.body.classList.contains("resume-open") ||
+          document.body.classList.contains("resume-primed")) {
         timer = setTimeout(step, 240); return;
       }
       pos++;
@@ -3282,7 +3441,13 @@ var SKILLS = [
       if (opts.box) opts.box.classList.add("typing");
       if (pos >= total) {
         /* hold the finished code, then type it again */
-        timer = setTimeout(function(){ pos = 0; el.innerHTML = ""; step(); }, opts.hold);
+        timer = setTimeout(function(){
+          if (document.body.classList.contains("resume-open") ||
+              document.body.classList.contains("resume-primed")) {
+            timer = setTimeout(step, 240); return;
+          }
+          pos = 0; el.innerHTML = ""; step();
+        }, opts.hold);
         return;
       }
       var justTyped = plain.charAt(pos - 1);
@@ -3478,7 +3643,8 @@ var SKILLS = [
     }, { passive: true });
     (function cursorLoop(){
       /* no style writes while the resume genie is travelling */
-      if (!document.body.classList.contains("resume-open")) {
+      if (!document.body.classList.contains("resume-open") &&
+          !document.body.classList.contains("resume-primed")) {
         /* ease the sensitivity itself so entering/leaving the two
            sections never makes the ring jump */
         follow += (followTarget - follow) * 0.22;
